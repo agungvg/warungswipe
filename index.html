@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WarungSwipe — Swipe. Order. Pay in Pi.</title>
+<meta name="description" content="Swipe local warung dishes into your tray and pay in Pi. Playable in 10 seconds, guest mode, no wallet popup.">
+<link rel="icon" href="assets/logo.png">
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<style>
+:root{--cream:#fff6e5;--ink:#1d2b26;--teal:#0b5d4e;--teal2:#0e7a63;--chili:#d63a2a;--gold:#e8a812;--gold2:#f6c945;--paper:#fffdf6;--muted:#5c6b64}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:ui-rounded,"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--cream);color:var(--ink);overflow-x:hidden}
+#progress{position:fixed;top:0;left:0;height:3px;background:var(--chili);width:0;z-index:60}
+header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:.6rem;padding:.55rem 1rem;background:rgba(255,246,229,.94);border-bottom:2px solid #ead9b8}
+header img{width:38px;height:38px;border-radius:50%}
+header b{font-size:1.12rem;letter-spacing:-.02em}
+header .mode{margin-left:auto;font-size:.72rem;font-weight:700;padding:.3rem .6rem;border-radius:999px;background:#fdeec9;color:#7a5200;border:1.5px dashed var(--gold)}
+header button.icon{background:none;border:2px solid #ead9b8;border-radius:999px;width:38px;height:38px;font-size:1rem;cursor:pointer}
+.ticker{background:var(--teal);color:#ffe9b0;overflow:hidden;white-space:nowrap;padding:.42rem 0;font-weight:700;font-size:.85rem}
+.ticker .track{display:inline-block;animation:tick 26s linear infinite}
+.ticker:hover .track{animation-play-state:paused}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.hero{padding:1.4rem 1rem .6rem;text-align:center;max-width:640px;margin:0 auto}
+.hero h1{font-size:clamp(2.3rem,9vw,3.6rem);line-height:.98;letter-spacing:-.03em}
+.hero h1 .r{color:var(--chili)} .hero h1 .g{color:var(--teal2)}
+.hero p{color:var(--muted);margin:.7rem auto 0;max-width:34ch;font-size:1.02rem}
+.stats{display:flex;justify-content:center;gap:1.6rem;margin:1.1rem 0 .2rem}
+.stats div{text-align:center}
+.stats b{font-size:1.45rem;font-variant-numeric:tabular-nums;color:var(--teal)}
+.stats span{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+/* ---- swipe deck (signature gesture) ---- */
+.deckwrap{max-width:420px;margin:0 auto;padding:.8rem 1rem 0;position:relative}
+.deck{position:relative;height:430px;touch-action:none}
+.card{position:absolute;inset:0;background:var(--paper);border-radius:26px;border:2px solid #efe0c0;box-shadow:0 18px 38px rgba(90,60,0,.18);overflow:hidden;cursor:grab;user-select:none;-webkit-user-select:none;will-change:transform}
+.card:active{cursor:grabbing}
+.card .art{height:56%;display:flex;align-items:center;justify-content:center;font-size:7.2rem;position:relative}
+.card .art::after{content:"";position:absolute;inset:auto 0 0 0;height:34px;background:repeating-linear-gradient(90deg,var(--chili) 0 26px,#fff6e5 26px 52px);opacity:.9;border-top:3px solid rgba(0,0,0,.08)}
+.card .stamp{position:absolute;top:18px;font-weight:900;font-size:1.3rem;padding:.15rem .6rem;border:4px solid;border-radius:10px;opacity:0;transform:rotate(-12deg);z-index:3;background:rgba(255,253,246,.85)}
+.card .stamp.add{left:16px;color:var(--teal2);border-color:var(--teal2)}
+.card .stamp.skip{right:16px;color:var(--chili);border-color:var(--chili);transform:rotate(12deg)}
+.card .body{padding:1rem 1.15rem}
+.card h2{font-size:1.42rem;letter-spacing:-.02em}
+.card .stall{color:var(--muted);font-size:.9rem;margin:.15rem 0 .5rem}
+.card .desc{font-size:.94rem;color:#3d4a44}
+.card .row{display:flex;align-items:center;gap:.5rem;margin-top:.7rem}
+.pill{font-size:.72rem;font-weight:800;padding:.28rem .6rem;border-radius:999px;background:#e9f4ef;color:var(--teal)}
+.pill.hot{background:#fde7e3;color:var(--chili)}
+.price{margin-left:auto;font-size:1.5rem;font-weight:900;color:var(--teal);font-variant-numeric:tabular-nums}
+.price small{font-size:.8rem;color:var(--gold);font-weight:900}
+.controls{display:flex;justify-content:center;gap:1.1rem;padding:1rem 0 .4rem}
+.controls button{width:66px;height:66px;border-radius:50%;font-size:1.6rem;cursor:pointer;border:3px solid;transition:transform .12s;background:var(--paper)}
+.controls button:active{transform:scale(.93)}
+#btnSkip{border-color:var(--chili);color:var(--chili)}
+#btnAdd{border-color:var(--teal2);color:var(--teal2);width:78px;height:78px;font-size:2rem;box-shadow:0 10px 24px rgba(11,93,78,.3)}
+.hint{text-align:center;color:var(--muted);font-size:.85rem;padding-bottom:.6rem}
+.ring{position:absolute;top:-6px;right:2px;width:54px;height:54px}
+.ring circle{fill:none;stroke-width:6}
+.ring .bg{stroke:#ead9b8}.ring .fg{stroke:var(--gold);stroke-linecap:round;transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .4s}
+.ring text{font-size:13px;font-weight:900;fill:var(--teal)}
+/* tray bar */
+#traybar{position:sticky;bottom:12px;z-index:40;max-width:460px;margin:.4rem auto 0;padding:0 1rem}
+#traybar button{width:100%;padding:1rem;border:none;border-radius:20px;background:var(--teal);color:#fff;font-size:1.08rem;font-weight:900;cursor:pointer;box-shadow:0 14px 30px rgba(11,93,78,.38);display:flex;justify-content:space-between;align-items:center}
+#traybar .cnt{background:var(--gold2);color:#5a3d00;border-radius:999px;min-width:30px;padding:.1rem .5rem}
+#traybar .tot{font-variant-numeric:tabular-nums}
+.coinfly{position:fixed;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 32% 30%,#ffe89a,var(--gold2) 55%,var(--gold));border:2px solid #b97e06;display:flex;align-items:center;justify-content:center;font-weight:900;color:#7a5200;z-index:80;pointer-events:none;box-shadow:0 6px 14px rgba(0,0,0,.25)}
+/* drawer */
+#drawer{position:fixed;inset:0;z-index:70;display:none}
+#drawer.open{display:block}
+#drawer .shade{position:absolute;inset:0;background:rgba(20,30,25,.55)}
+#drawer .sheet{position:absolute;left:0;right:0;bottom:0;max-height:86vh;overflow:auto;background:var(--paper);border-radius:26px 26px 0 0;padding:1.2rem 1.2rem 1.6rem;max-width:560px;margin:0 auto;animation:rise .32s cubic-bezier(.22,1,.36,1)}
+@keyframes rise{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.sheet h3{font-size:1.35rem;margin-bottom:.8rem}
+.trayitem{display:flex;justify-content:space-between;padding:.55rem 0;border-bottom:1.5px dashed #ead9b8;font-variant-numeric:tabular-nums}
+.trayitem small{color:var(--muted);display:block}
+.totalrow{display:flex;justify-content:space-between;font-size:1.25rem;font-weight:900;padding:.9rem 0}
+#payBtn{width:100%;padding:1.05rem;border:none;border-radius:18px;background:var(--chili);color:#fff;font-size:1.12rem;font-weight:900;cursor:pointer}
+#payBtn:disabled{opacity:.45;cursor:not-allowed}
+.demonote{font-size:.82rem;color:#7a5200;background:#fdf3d7;border:1.5px dashed var(--gold);border-radius:12px;padding:.6rem .8rem;margin:.8rem 0}
+.receipt{text-align:center;padding:1rem 0}
+.receipt .big{font-size:3rem}
+.receipt code{background:#eef4f0;padding:.2rem .5rem;border-radius:8px}
+/* streak + share + leaderboard */
+section{max-width:640px;margin:0 auto;padding:2.2rem 1.1rem .4rem}
+section h2{font-size:clamp(1.7rem,6vw,2.3rem);letter-spacing:-.025em;line-height:1.05}
+section .lead{color:var(--muted);margin:.6rem 0 1rem}
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s cubic-bezier(.22,1,.36,1)}
+.reveal.in{opacity:1;transform:none}
+.streakbox{background:var(--teal);color:#fff;border-radius:24px;padding:1.3rem;display:flex;gap:1rem;align-items:center}
+.streakbox .flame{font-size:3rem}
+.streakbox b{font-size:1.6rem}
+.questbar{height:12px;background:rgba(255,255,255,.25);border-radius:999px;margin-top:.6rem;overflow:hidden}
+.questbar i{display:block;height:100%;background:var(--gold2);border-radius:999px;transition:width .5s}
+.sharebtn{margin-top:1rem;width:100%;padding:.95rem;border:none;border-radius:16px;background:var(--gold);color:#4a3200;font-weight:900;font-size:1.02rem;cursor:pointer}
+.lb{list-style:none}
+.lb li{display:flex;gap:.8rem;align-items:center;padding:.7rem .2rem;border-bottom:1.5px dashed #ead9b8}
+.lb .rank{font-weight:900;color:var(--gold);width:2rem}
+.lb .pts{margin-left:auto;font-weight:800;color:var(--teal);font-variant-numeric:tabular-nums}
+.steps{display:grid;gap:.9rem}
+.step{display:flex;gap:1rem;align-items:flex-start}
+.step .n{flex:0 0 44px;height:44px;border-radius:50%;background:var(--chili);color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:1.15rem}
+.step p{color:var(--muted)}
+footer{max-width:640px;margin:0 auto;padding:2.4rem 1.1rem 6.5rem;color:var(--muted);font-size:.86rem;text-align:center}
+footer a{color:var(--teal);font-weight:700}
+#toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:.7rem 1.1rem;border-radius:999px;font-weight:700;opacity:0;pointer-events:none;transition:.3s;z-index:90;max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
+  html{scroll-behavior:auto}.ticker .track{animation:none}.reveal{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header>
+  <img src="assets/logo.png" alt="WarungSwipe logo">
+  <b>WarungSwipe</b>
+  <span class="mode" id="modeBadge">GUEST DEMO</span>
+  <button class="icon" id="soundBtn" aria-label="Toggle sound">🔇</button>
+</header>
+<div class="ticker" aria-hidden="true"><div class="track" id="tickerTrack"></div></div>
+
+<main>
+<div class="hero">
+  <h1>Swipe. Order.<br><span class="r">Pay in</span> <span class="g">Pi.</span></h1>
+  <p>Real food from real neighborhood warungs. Swipe right to add to your tray — playable in 10 seconds, no wallet popup.</p>
+  <div class="stats">
+    <div><b data-count="12">0</b><span>Dishes today</span></div>
+    <div><b data-count="8">0</b><span>Local stalls</span></div>
+    <div><b data-count="0" id="statSwipes">0</b><span>Your swipes</span></div>
+  </div>
+</div>
+
+<div class="deckwrap">
+  <svg class="ring" viewBox="0 0 54 54"><circle class="bg" cx="27" cy="27" r="22"></circle><circle class="fg" id="ringFg" cx="27" cy="27" r="22" stroke-dasharray="138.2" stroke-dashoffset="138.2"></circle><text x="27" y="32" text-anchor="middle" id="ringTxt">0/12</text></svg>
+  <div class="deck" id="deck"></div>
+  <div class="controls">
+    <button id="btnSkip" aria-label="Skip dish">✕</button>
+    <button id="btnAdd" aria-label="Add dish to tray">♥</button>
+  </div>
+  <p class="hint">Drag the card, or tap ✕ / ♥ &nbsp;·&nbsp; → add &nbsp;·&nbsp; ← skip</p>
+</div>
+
+<div id="traybar"><button id="trayBtn"><span>🧺 Your tray <span class="cnt" id="trayCnt">0</span></span><span class="tot" id="trayTot">0.00 Pi</span></button></div>
+
+<section class="reveal">
+  <h2>Come back tomorrow.<br>Your streak is hungry.</h2>
+  <p class="lead">Daily quest, streak flame, and a share card worth posting. Warungs get repeat customers; you get fed.</p>
+  <div class="streakbox">
+    <div class="flame">🔥</div>
+    <div style="flex:1">
+      <b><span id="streakN">1</span>-day streak</b>
+      <div id="questTxt">Daily quest: swipe 5 dishes</div>
+      <div class="questbar"><i id="questFill" style="width:0%"></i></div>
+    </div>
+  </div>
+  <button class="sharebtn" id="shareBtn">📸 Download my share card (PNG)</button>
+</section>
+
+<section class="reveal">
+  <h2>How paying in Pi works</h2>
+  <p class="lead">Honest by design — no fake transactions, ever.</p>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><div><b>Swipe as a guest</b><p>Browse and build your tray instantly. This demo mode moves no Pi.</p></div></div>
+    <div class="step"><div class="n">2</div><div><b>Open inside Pi Browser</b><p>WarungSwipe signs you in with Pi Auth (username + payments scopes) — no new password.</p></div></div>
+    <div class="step"><div class="n">3</div><div><b>Pay the warung in Pi</b><p>Pi payment flow with server approval and completion. The stall gets Pi for real food — Pi's real utility, at street level.</p></div></div>
+  </div>
+</section>
+
+<section class="reveal">
+  <h2>Today's top swipers</h2>
+  <p class="lead">Demo leaderboard (seeded) — your swipes join it live on this device.</p>
+  <ul class="lb" id="lb"></ul>
+</section>
+</main>
+
+<footer>
+  WarungSwipe — a Pi Next Hackathon build. Guest demo mode: no Pi moves outside Pi Browser.<br>
+  <a href="privacy.html">Privacy Policy</a> · Prices in Pi are demo menu prices set by each stall.
+</footer>
+
+<div id="drawer" role="dialog" aria-label="Your tray">
+  <div class="shade" id="shade"></div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<div id="toast"></div>
+
+<script src="app-core.js"></script>
+<script src="pi-adapter.js"></script>
+<script>
+(function(){
+"use strict";
+var C=window.WarungCore, A=window.PiAdapter;
+var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+A.init();
+var mode=A.mode();
+document.getElementById("modeBadge").textContent =
+  mode==="guest" ? "GUEST DEMO" : (mode==="pi-sandbox" ? "PI SANDBOX" : "PI MAINNET");
+
+/* ticker */
+var items=C.MENU.map(function(d){return "🍽 "+d.name+" · "+C.formatPi(d.pricePi)+" · "+d.stall;}).join(" &nbsp;&nbsp;★&nbsp;&nbsp; ");
+document.getElementById("tickerTrack").innerHTML=items+" &nbsp;&nbsp;★&nbsp;&nbsp; "+items;
+
+/* sound (muted default, WebAudio synth) */
+var soundOn=false, actx=null;
+document.getElementById("soundBtn").onclick=function(){
+  soundOn=!soundOn; this.textContent=soundOn?"🔊":"🔇";
+  if(soundOn&&!actx) actx=new (window.AudioContext||window.webkitAudioContext)();
+};
+function pop(freq){ if(!soundOn||!actx)return; var o=actx.createOscillator(),g=actx.createGain();
+  o.frequency.value=freq; o.type="sine"; g.gain.setValueAtTime(.18,actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+.18);
+  o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime+.2); }
+
+/* state */
+var idx=0, tray=[], swipes=0, seen=0;
+var today=new Date().toISOString().slice(0,10);
+var streak={count:1,lastDate:today};
+try{ var saved=JSON.parse(localStorage.getItem("ws-streak")||"null");
+  streak=C.nextStreak(saved,today);
+  localStorage.setItem("ws-streak",JSON.stringify(streak));
+  swipes=parseInt(localStorage.getItem("ws-swipes-"+today)||"0",10)||0;
+}catch(e){}
+document.getElementById("streakN").textContent=streak.count;
+
+var deck=document.getElementById("deck");
+function cardHTML(d){
+  return '<div class="art" style="background:'+d.hue+'22">'+d.emoji+
+    '<div class="stamp add">ADD ♥</div><div class="stamp skip">SKIP ✕</div></div>'+
+    '<div class="body"><h2>'+d.name+'</h2><div class="stall">🏪 '+d.stall+'</div>'+
+    '<p class="desc">'+d.desc+'</p><div class="row"><span class="pill hot">'+d.tag+'</span>'+
+    '<span class="pill">'+d.kcal+' kcal</span><span class="price">'+d.pricePi.toFixed(2)+' <small>Pi</small></span></div></div>';
+}
+function renderDeck(){
+  deck.innerHTML="";
+  for(var i=Math.min(idx+2,C.MENU.length-1);i>=idx;i--){
+    if(i>=C.MENU.length)continue;
+    var el=document.createElement("div"); el.className="card"; el.innerHTML=cardHTML(C.MENU[i]);
+    var depth=i-idx;
+    el.style.transform="translateY("+(depth*12)+"px) scale("+(1-depth*.04)+")";
+    el.style.zIndex=10-depth;
+    deck.appendChild(el);
+    if(depth===0) attachDrag(el,C.MENU[i]);
+  }
+  if(idx>=C.MENU.length){
+    deck.innerHTML='<div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;text-align:center;padding:2rem"><div style="font-size:4.5rem">🎉</div><h2>Menu complete!</h2><p style="color:var(--muted)">You swiped every dish. Check your tray, or run it back.</p><button id="again" style="padding:.9rem 1.6rem;border:none;border-radius:999px;background:var(--teal);color:#fff;font-weight:900;cursor:pointer">↻ Swipe again</button></div>';
+    document.getElementById("again").onclick=function(){idx=0;seen=0;renderDeck();updateHUD();};
+  }
+  updateHUD();
+}
+function attachDrag(el,dish){
+  var sx=0,sy=0,dx=0,dragging=false;
+  el.addEventListener("pointerdown",function(e){dragging=true;sx=e.clientX;sy=e.clientY;el.setPointerCapture(e.pointerId);el.style.transition="none";});
+  el.addEventListener("pointermove",function(e){
+    if(!dragging)return; dx=e.clientX-sx; var dy=(e.clientY-sy)*.35;
+    el.style.transform="translate("+dx+"px,"+dy+"px) rotate("+(dx/16)+"deg)";
+    el.style.boxShadow=dx>30?"0 18px 38px rgba(14,122,99,.45)":dx<-30?"0 18px 38px rgba(214,58,42,.45)":"0 18px 38px rgba(90,60,0,.18)";
+    el.querySelector(".stamp.add").style.opacity=Math.max(0,Math.min(1,dx/110));
+    el.querySelector(".stamp.skip").style.opacity=Math.max(0,Math.min(1,-dx/110));
+  });
+  function end(){
+    if(!dragging)return; dragging=false;
+    var decision=C.swipeDecision(dx);
+    if(decision==="snapback"){ el.style.transition="transform .35s cubic-bezier(.22,1,.36,1)"; el.style.transform=""; el.querySelectorAll(".stamp").forEach(function(s){s.style.opacity=0;}); }
+    else flyOut(el,dish,decision);
+    dx=0;
+  }
+  el.addEventListener("pointerup",end); el.addEventListener("pointercancel",end);
+}
+function flyOut(el,dish,decision){
+  var dir=decision==="add"?1:-1;
+  el.style.transition=reduced?"none":"transform .38s cubic-bezier(.22,1,.36,1),opacity .38s";
+  el.style.transform="translate("+(dir*520)+"px,-40px) rotate("+(dir*22)+"deg)";
+  el.style.opacity="0";
+  if(decision==="add"){ tray=C.addToTray(tray,dish); coinFly(el); pop(880); toast("♥ "+dish.name+" added — "+C.formatPi(C.cartTotal(tray))+" in tray"); }
+  else { pop(330); }
+  swipes++; seen++; idx++;
+  try{localStorage.setItem("ws-swipes-"+today,String(swipes));}catch(e){}
+  setTimeout(renderDeck,reduced?10:300);
+  updateHUD();
+}
+function coinFly(fromEl){
+  if(reduced)return;
+  var r=fromEl.getBoundingClientRect(), t=document.getElementById("trayBtn").getBoundingClientRect();
+  var coin=document.createElement("div"); coin.className="coinfly"; coin.textContent="Pi";
+  coin.style.left=(r.left+r.width/2-17)+"px"; coin.style.top=(r.top+r.height/2-17)+"px";
+  document.body.appendChild(coin);
+  var dx=(t.left+t.width/2)-(r.left+r.width/2), dy=(t.top+t.height/2)-(r.top+r.height/2);
+  coin.animate([
+    {transform:"translate(0,0) scale(1) rotateY(0deg)",opacity:1},
+    {transform:"translate("+(dx*.5)+"px,"+(dy*.5-110)+"px) scale(1.15) rotateY(540deg)",opacity:1,offset:.55},
+    {transform:"translate("+dx+"px,"+dy+"px) scale(.55) rotateY(900deg)",opacity:.9}
+  ],{duration:650,easing:"cubic-bezier(.22,1,.36,1)"}).onfinish=function(){coin.remove();};
+}
+function updateHUD(){
+  var count=tray.reduce(function(s,i){return s+i.qty;},0);
+  document.getElementById("trayCnt").textContent=count;
+  document.getElementById("trayTot").textContent=C.formatPi(C.cartTotal(tray));
+  document.getElementById("statSwipes").textContent=swipes;
+  var frac=Math.min(seen,C.MENU.length)/C.MENU.length;
+  document.getElementById("ringFg").style.strokeDashoffset=138.2*(1-frac);
+  document.getElementById("ringTxt").textContent=Math.min(seen,C.MENU.length)+"/"+C.MENU.length;
+  var q=C.questProgress(swipes,5);
+  document.getElementById("questFill").style.width=(q.done/q.goal*100)+"%";
+  document.getElementById("questTxt").textContent=q.complete?"✅ Daily quest complete — streak protected!":"Daily quest: swipe "+q.done+"/"+q.goal+" dishes";
+  renderLB();
+}
+var toastTimer=null;
+function toast(msg){ var t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.classList.remove("show");},2400); }
+
+document.getElementById("btnAdd").onclick=function(){ if(idx<C.MENU.length){var el=deck.querySelector(".card"); if(el)flyOut(el,C.MENU[idx],"add");} };
+document.getElementById("btnSkip").onclick=function(){ if(idx<C.MENU.length){var el=deck.querySelector(".card"); if(el)flyOut(el,C.MENU[idx],"skip");} };
+document.addEventListener("keydown",function(e){
+  if(e.key==="ArrowRight")document.getElementById("btnAdd").click();
+  if(e.key==="ArrowLeft")document.getElementById("btnSkip").click();
+});
+
+/* leaderboard (seeded demo + you) */
+var seed=[["sari.eats",142],["budi_pioneer",128],["dewi.kuliner",117],["agus.mainnet",96],["rina.warung",84]];
+function renderLB(){
+  var rows=seed.concat([["you (this device)",swipes*3+streak.count*10]]);
+  rows.sort(function(a,b){return b[1]-a[1];});
+  document.getElementById("lb").innerHTML=rows.map(function(r,i){
+    return '<li><span class="rank">#'+(i+1)+'</span><span>'+(r[0].indexOf("you")===0?"<b>"+r[0]+"</b>":r[0])+'</span><span class="pts">'+r[1]+' pts</span></li>';
+  }).join("");
+}
+
+/* tray drawer + checkout */
+var drawer=document.getElementById("drawer"), sheet=document.getElementById("sheet");
+document.getElementById("shade").onclick=function(){drawer.classList.remove("open");};
+document.getElementById("trayBtn").onclick=function(){
+  if(!tray.length){ toast("Tray is empty — swipe right on something tasty ♥"); return; }
+  var total=C.cartTotal(tray);
+  sheet.innerHTML="<h3>🧺 Your tray</h3>"+
+    tray.map(function(i){return '<div class="trayitem"><div>'+i.name+' × '+i.qty+'<small>'+i.stall+'</small></div><div>'+C.formatPi(i.pricePi*i.qty)+'</div></div>';}).join("")+
+    '<div class="totalrow"><span>Total</span><span>'+C.formatPi(total)+'</span></div>'+
+    (mode==="guest"
+      ? '<div class="demonote">👋 <b>Guest demo mode.</b> Checkout here creates a demo receipt only — <b>no Pi moves</b>. Open WarungSwipe inside Pi Browser (registered app) to pay a warung for real.</div>'
+      : '<div class="demonote">π Pi mode: '+mode+'. You will confirm the payment in Pi Browser.</div>')+
+    '<button id="payBtn">'+(mode==="guest"?"Place demo order · "+C.formatPi(total):"Pay "+C.formatPi(total)+" with Pi")+'</button>';
+  drawer.classList.add("open");
+  document.getElementById("payBtn").onclick=function(){
+    var btn=this; btn.disabled=true; btn.textContent="Working…";
+    A.authenticate().then(function(auth){
+      return A.payWithPi(total,"WarungSwipe order ("+tray.reduce(function(s,i){return s+i.qty;},0)+" items)",{items:tray.map(function(i){return i.id;})});
+    }).then(function(res){
+      pop(1320);
+      sheet.innerHTML='<div class="receipt"><div class="big">'+(res.demo?"🧾":"🎉")+'</div>'+
+        '<h3>'+(res.demo?"Demo order placed!":"Paid in Pi!")+'</h3>'+
+        '<p style="color:var(--muted);margin:.6rem 0">'+(res.demo?res.note:"Payment completed and confirmed by the server.")+'</p>'+
+        '<p>Receipt <code>'+(res.receipt||res.paymentId)+'</code></p>'+
+        (res.txid?'<p style="margin-top:.4rem">Tx <code>'+res.txid+'</code></p>':'')+
+        '<p style="margin-top:.8rem;font-weight:900">Total: '+C.formatPi(total)+(res.demo?" (demo — not charged)":"")+'</p>'+
+        '<button class="sharebtn" onclick="document.getElementById(\'drawer\').classList.remove(\'open\')">Keep swiping</button></div>';
+      tray=[]; updateHUD();
+    }).catch(function(err){
+      btn.disabled=false; btn.textContent="Try again";
+      toast("⚠ "+(err&&err.message?err.message:String(err)));
+    });
+  };
+};
+
+/* share card PNG (canvas) */
+document.getElementById("shareBtn").onclick=function(){
+  var cv=document.createElement("canvas"); cv.width=1080; cv.height=1080;
+  var x=cv.getContext("2d");
+  x.fillStyle="#fff6e5"; x.fillRect(0,0,1080,1080);
+  x.fillStyle="#0b5d4e"; x.fillRect(0,0,1080,300);
+  x.fillStyle="#d63a2a"; for(var i=0;i<12;i++){ if(i%2===0)x.fillRect(i*90,300,90,44); }
+  x.fillStyle="#fff6e5"; x.font="900 96px system-ui"; x.textAlign="center";
+  x.fillText("WarungSwipe",540,150);
+  x.font="700 44px system-ui"; x.fillStyle="#f6c945";
+  x.fillText("Swipe. Order. Pay in Pi.",540,230);
+  x.fillStyle="#1d2b26"; x.font="900 150px system-ui";
+  x.fillText("🔥 "+streak.count,540,560);
+  x.font="800 54px system-ui"; x.fillText("day streak",540,640);
+  x.font="700 48px system-ui"; x.fillStyle="#5c6b64";
+  x.fillText(swipes+" dishes swiped today",540,750);
+  x.fillText("Tray total: "+C.formatPi(C.cartTotal(tray)),540,830);
+  x.font="800 40px system-ui"; x.fillStyle="#0e7a63";
+  x.fillText("Real food. Real warungs. Paid in Pi.",540,970);
+  var a=document.createElement("a"); a.download="warungswipe-share.png"; a.href=cv.toDataURL("image/png"); a.click();
+  toast("📸 Share card downloaded");
+};
+
+/* scroll: progress + reveal + count-up */
+window.addEventListener("scroll",function(){
+  var h=document.documentElement;
+  document.getElementById("progress").style.width=(h.scrollTop/(h.scrollHeight-h.clientHeight)*100)+"%";
+},{passive:true});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)e.target.classList.add("in");});},{threshold:.15});
+document.querySelectorAll(".reveal").forEach(function(el){io.observe(el);});
+document.querySelectorAll("[data-count]").forEach(function(el){
+  var target=parseInt(el.dataset.count,10); if(!target)return;
+  var t0=null;
+  function step(ts){ if(!t0)t0=ts; var p=Math.min((ts-t0)/1100,1);
+    el.textContent=Math.round(target*(1-Math.pow(1-p,3)));
+    if(p<1&&!reduced)requestAnimationFrame(step); else el.textContent=target; }
+  requestAnimationFrame(step);
+});
+
+renderDeck();
+})();
+</script>
+</body>
+</html>
